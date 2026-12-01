@@ -2,10 +2,11 @@
 #include "present.hpp"
 #include "runtime.hpp"
 #include "probes.hpp"
+#include "render/scene_alpha.hpp"
 #include <array>
 namespace nijiexpose::ogl {
 static GLuint presentVao{},presentVbo{},presentProgram{};
-static GLint presentTexUniform=-1,presentModeUniform=-1;
+static GLint presentTexUniform=-1,presentModeUniform=-1,presentMatteUniform=-1;
     static void ensurePresentProgram() {
         if (presentProgram != 0 && presentVao != 0 && presentVbo != 0) return;
 
@@ -25,6 +26,7 @@ in vec2 texUVs;
 out vec4 outColor;
 uniform sampler2D srcTex;
 uniform int presentationMode;
+uniform vec3 matte;
 void main() {
     vec4 c = texture(srcTex, texUVs);
     if (presentationMode == 2) {
@@ -34,8 +36,10 @@ void main() {
             vec3 straight = clamp(c.rgb / max(c.a, 0.0001), 0.0, 1.0);
             outColor = vec4(straight, 1.0);
         }
+    } else if (presentationMode == 0) {
+        outColor = vec4(c.rgb + matte * (1.0 - c.a), 1.0);
     } else {
-        outColor = vec4(c.rgb, presentationMode == 0 ? 1.0 : c.a);
+        outColor = c;
     }
 })NIJIGLSL";
 
@@ -47,6 +51,7 @@ void main() {
 
         presentTexUniform = glGetUniformLocation(presentProgram, "srcTex");
         presentModeUniform = glGetUniformLocation(presentProgram, "presentationMode");
+        presentMatteUniform = glGetUniformLocation(presentProgram, "matte");
 
         glGenVertexArrays(1, &presentVao);
         glGenBuffers(1, &presentVbo);
@@ -88,6 +93,7 @@ void main() {
         glUseProgram(presentProgram);
         if (presentTexUniform != -1) glUniform1i(presentTexUniform, 0);
         if (presentModeUniform != -1) glUniform1i(presentModeUniform, static_cast<GLint>(mode));
+        if (presentMatteUniform != -1) glUniform3f(presentMatteUniform,render::backgroundColor[0],render::backgroundColor[1],render::backgroundColor[2]);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, oglGetMainAlbedo());
         glBindVertexArray(presentVao);

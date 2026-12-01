@@ -309,8 +309,9 @@ vertex Varying presentVertex(uint id [[vertex_id]]) {
     return {float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), uv};
 }
 fragment float4 presentFragment(Varying in [[stage_in]],
-    texture2d<float> scene [[texture(0)]], constant uint& transparent [[buffer(0)]]) {
+    texture2d<float> scene [[texture(0)]], constant uint& transparent [[buffer(0)]],
+    constant float4& matte [[buffer(1)]]) {
     constexpr sampler sampling(filter::linear, address::clamp_to_edge);
     float4 color=scene.sample(sampling,in.uv);
-    return float4(color.rgb,transparent ? color.a : 1.f);
+    return transparent ? color : float4(color.rgb + matte.rgb * (1.f-color.a),1.f);
 }

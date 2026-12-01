@@ -1,4 +1,8 @@
 #include "window_mode.hpp"
+#include "input_mask.hpp"
+#include <wayland-client.h>
+#include <memory>
+#include <cmath>
 #include <X11/Xlib.h>
 #include <X11/extensions/Xrender.h>
 #include <X11/extensions/shape.h>
@@ -94,9 +98,112 @@ SDL_Window* createLinuxVulkanWindow(const char* title,int width,int height,SDL_W
 }
 #endif
 
+namespace {
+constexpr auto waylandStateKey="nijiexpose.window.wayland_input_state";
+struct WaylandInputState {
+    wl_display* display=nullptr;
+    wl_surface* surface=nullptr;
+    wl_event_queue* queue=nullptr;
+    wl_registry* registry=nullptr;
+    wl_compositor* compositor=nullptr;
+    Uint64 lastSample=0;
+    bool sampled=false, initialized=false, warned=false;
+    int width=0,height=0;
+    std::vector<InputRect> rects;
+    ~WaylandInputState() {
+        if(compositor)wl_compositor_destroy(compositor);
+        if(registry)wl_registry_destroy(registry);
+        if(queue)wl_event_queue_destroy(queue);
+    }
+};
+void registryGlobal(void* user,wl_registry* registry,uint32_t name,const char* interface,uint32_t version) {
+    auto& s=*static_cast<WaylandInputState*>(user);
+    if(!s.compositor && std::strcmp(interface,wl_compositor_interface.name)==0 && version>=1)
+        s.compositor=static_cast<wl_compositor*>(wl_registry_bind(registry,name,&wl_compositor_interface,1));
+}
+void registryRemove(void*,wl_registry*,uint32_t) {}
+const wl_registry_listener registryListener{registryGlobal,registryRemove};
+WaylandInputState* waylandState(SDL_Window* window) {
+    const auto props=SDL_GetWindowProperties(window);
+    auto* state=static_cast<WaylandInputState*>(SDL_GetPointerProperty(props,waylandStateKey,nullptr));
+    auto* surface=static_cast<wl_surface*>(SDL_GetPointerProperty(props,SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER,nullptr));
+    if(state && state->surface==surface)return state;
+    if(state)SDL_ClearProperty(props,waylandStateKey);
+    state=new WaylandInputState;
+    state->display=static_cast<wl_display*>(SDL_GetPointerProperty(props,SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER,nullptr));
+    state->surface=surface;
+    if(!SDL_SetPointerPropertyWithCleanup(props,waylandStateKey,state,
+        [](void*,void* value){delete static_cast<WaylandInputState*>(value);},nullptr))return nullptr;
+    if(state->display && state->surface) {
+        state->queue=wl_display_create_queue(state->display);
+        if(state->queue) {
+            auto* wrapper=wl_proxy_create_wrapper(state->display);
+            if(wrapper) {
+                wl_proxy_set_queue(static_cast<wl_proxy*>(wrapper),state->queue);
+                state->registry=wl_display_get_registry(static_cast<wl_display*>(wrapper));
+                wl_proxy_wrapper_destroy(wrapper);
+            }
+            if(state->registry && wl_registry_add_listener(state->registry,&registryListener,state)==0)
+                wl_display_roundtrip_queue(state->display,state->queue);
+        }
+    }
+    if(!state->compositor)SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,"Wayland input region unavailable; preserving normal input");
+    return state;
+}
+void resetWaylandInputRegion(SDL_Window* window) {
+    const auto props=SDL_GetWindowProperties(window);
+    auto* surface=static_cast<wl_surface*>(SDL_GetPointerProperty(props,SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER,nullptr));
+    if(surface)wl_surface_set_input_region(surface,nullptr);
+    SDL_ClearProperty(props,waylandStateKey);
+    // The next SDL/EGL/Vulkan buffer commit applies the pending region.
+}
+}
+bool waylandInputMaskDue(SDL_Window* window) {
+    if(!isWaylandWindow() || !transparentWindow)return false;
+    auto* state=waylandState(window);
+    if(!state || !state->compositor)return false;
+    const auto now=SDL_GetTicks();
+    if(state->sampled && now-state->lastSample<33)return false;
+    state->sampled=true;
+    state->lastSample=now;
+    return true;
+}
+void updateWaylandInputRegion(SDL_Window* window,const unsigned char* pixels,int pw,int ph,bool bottomUp) {
+    if(!isWaylandWindow() || !transparentWindow)return;
+    auto* state=waylandState(window);
+    if(!state || !state->compositor || !state->surface)return;
+    int lw=0,lh=0;
+    if(!SDL_GetWindowSize(window,&lw,&lh) || lw<=0 || lh<=0 || pw<=0 || ph<=0)return;
+    // SDL normally exposes surface-local logical units on Wayland. When
+    // scale-to-display is explicitly enabled, SDL coordinates are pixels.
+    if(SDL_GetHintBoolean("SDL_VIDEO_WAYLAND_SCALE_TO_DISPLAY",false)) {
+        const float scale=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(window));
+        if(scale>0.f){lw=std::max(1,int(std::lround(lw/scale)));lh=std::max(1,int(std::lround(lh/scale)));}
+    }
+    auto rects=inputRects(pixels,pw,ph,lw,lh,bottomUp);
+    // Fail open if the entire scene is invisible, retaining Escape recovery.
+    // Last-model removal also returns to normal mode at the app layer.
+    if(state->initialized && state->width==lw && state->height==lh && state->rects==rects)return;
+    if(rects.empty()) {
+        wl_surface_set_input_region(state->surface,nullptr);
+    } else {
+        auto* region=wl_compositor_create_region(state->compositor);
+        if(!region) {
+            wl_surface_set_input_region(state->surface,nullptr);
+            state->initialized=false;
+            if(!state->warned){SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,"Could not create Wayland input region");state->warned=true;}
+            return;
+        }
+        for(const auto& r:rects)wl_region_add(region,r.x,r.y,r.w,r.h);
+        wl_surface_set_input_region(state->surface,region);
+        wl_region_destroy(region);
+    }
+    state->rects=std::move(rects);
+    state->width=lw;state->height=lh;state->initialized=true;
+}
 void setWindowMousePassthrough(SDL_Window* window,bool enabled) {
     const auto native=nativeWindow(window);
-    if (!native.display || !native.window) return; // nijimi supports X11 only.
+    if (!native.display || !native.window) return; // Wayland uses a surface input region.
     const auto props=SDL_GetWindowProperties(window);
     if (SDL_GetBooleanProperty(props,passthroughKey,false)==enabled) return;
     auto& x=api();
@@ -114,9 +221,13 @@ void setWindowMousePassthrough(SDL_Window* window,bool enabled) {
     SDL_SetBooleanProperty(props,passthroughKey,enabled);
 }
 void configureWindowTransparency(SDL_Window* window,bool enabled) {
+    if(isWaylandWindow()) {
+        if(!enabled)resetWaylandInputRegion(window);
+        return;
+    }
     const auto native=nativeWindow(window);
     if (!native.display || !native.window) {
-        if (enabled) SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,"nijimi-style desktop input passthrough requires X11; Wayland is unsupported");
+        if (enabled) SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,"Native desktop input passthrough unavailable");
         return;
     }
     auto& x=api();

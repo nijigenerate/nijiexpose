@@ -211,6 +211,7 @@ void Context::resize() {
   }
   idle();
   pointerPixelPending_=false;
+  waylandMaskPending_=false;
   VkPresentModeKHR modes[] = {throttle_ > 0 ? VK_PRESENT_MODE_FIFO_KHR
                                             : VK_PRESENT_MODE_IMMEDIATE_KHR,
                               VK_PRESENT_MODE_FIFO_KHR};
@@ -265,6 +266,12 @@ bool Context::beginFrame() {
   if (lastSubmit_)
     check(vkWaitForFences(device, 1, &lastSubmit_, VK_TRUE, UINT64_MAX));
 #ifdef NIJIEXPOSE_DYNAMIC_MOUSE_PASSTHROUGH
+#ifdef __linux__
+  if (render::isWaylandWindow()) {
+    if(render::transparentWindow && waylandMaskPending_)
+      render::updateWaylandInputRegion(window_,static_cast<const unsigned char*>(pointerPixel_.mapped),swap_.Width,swap_.Height,false);
+  } else
+#endif
   if (render::transparentWindow) {
     int x=0, y=0;
     const bool inside=render::windowPointerPixel(window_,swap_.Width,swap_.Height,x,y);
@@ -278,6 +285,7 @@ bool Context::beginFrame() {
   }
 #endif
   pointerPixelPending_=false;
+  waylandMaskPending_=false;
 #ifdef _WIN32
   if (spoutBridge_ && !spoutBridge_->beginFrame())
     return false;
@@ -311,6 +319,9 @@ void Context::makePresentationOpaque() {
   if (!opaqueAlphaPipeline_) {
     if (!opaqueAlphaLayout_) {
       VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+      VkPushConstantRange matte{VK_SHADER_STAGE_FRAGMENT_BIT,0,4*sizeof(float)};
+      layout.pushConstantRangeCount=1;
+      layout.pPushConstantRanges=&matte;
       check(vkCreatePipelineLayout(device, &layout, nullptr, &opaqueAlphaLayout_));
     }
     VkShaderModule modules[2]{};
@@ -342,7 +353,15 @@ void Context::makePresentationOpaque() {
       VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
       samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
       VkPipelineColorBlendAttachmentState attachment{};
-      attachment.colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
+      attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                  VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+      attachment.blendEnable=VK_TRUE;
+      attachment.srcColorBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+      attachment.dstColorBlendFactor=VK_BLEND_FACTOR_ONE;
+      attachment.colorBlendOp=VK_BLEND_OP_ADD;
+      attachment.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;
+      attachment.dstAlphaBlendFactor=VK_BLEND_FACTOR_ZERO;
+      attachment.alphaBlendOp=VK_BLEND_OP_ADD;
       VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
       blend.attachmentCount = 1;
       blend.pAttachments = &attachment;
@@ -374,6 +393,8 @@ void Context::makePresentationOpaque() {
   vkCmdSetViewport(command, 0, 1, &viewport);
   vkCmdSetScissor(command, 0, 1, &scissor);
   vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, opaqueAlphaPipeline_);
+  vkCmdPushConstants(command,opaqueAlphaLayout_,VK_SHADER_STAGE_FRAGMENT_BIT,0,
+                     4*sizeof(float),render::backgroundColor.data());
   vkCmdDraw(command, 3, 1, 0, 0);
 }
 void Context::present(ImDrawData *data, Image &scene) {
@@ -401,13 +422,31 @@ void Context::present(ImDrawData *data, Image &scene) {
   r.clearValueCount = 1;
   r.pClearValues = &swap_.ClearValue;
   vkCmdBeginRenderPass(command, &r, VK_SUBPASS_CONTENTS_INLINE);
-  // Scene alpha belongs to Spout and transparent desktop mode. In a normal
-  // window only the presentation image must be opaque, including after resize.
-  if (!render::transparentWindow)
+  // Keep scene/export alpha intact. Composite the opaque preview only when
+  // desktop alpha was not explicitly requested.
+  if (!render::usesDesktopAlpha())
     makePresentationOpaque();
   ImGui_ImplVulkan_RenderDrawData(data, command);
   vkCmdEndRenderPass(command);
 #ifdef NIJIEXPOSE_DYNAMIC_MOUSE_PASSTHROUGH
+#ifdef __linux__
+  if (render::isWaylandWindow()) {
+    const auto format=swap_.SurfaceFormat.format;
+    if(render::waylandInputMaskDue(window_) &&
+       (format==VK_FORMAT_B8G8R8A8_UNORM || format==VK_FORMAT_R8G8B8A8_UNORM ||
+        format==VK_FORMAT_B8G8R8A8_SRGB || format==VK_FORMAT_R8G8B8A8_SRGB)) {
+      ensureBuffer(pointerPixel_,VkDeviceSize(swap_.Width)*swap_.Height*4,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+      back.layout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+      transition(command,back,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+      VkBufferImageCopy copy{};
+      copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+      copy.imageExtent={uint32_t(swap_.Width),uint32_t(swap_.Height),1};
+      vkCmdCopyImageToBuffer(command,back.handle,back.layout,pointerPixel_.handle,1,&copy);
+      transition(command,back,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+      waylandMaskPending_=true;
+    }
+  } else
+#endif
   if (render::transparentWindow && render::windowPointerPixel(window_,swap_.Width,swap_.Height,pointerX_,pointerY_)) {
     ensureBuffer(pointerPixel_,4,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     // Sample the final image, including any panel opened from the tray.
