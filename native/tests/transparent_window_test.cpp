@@ -97,7 +97,13 @@ int main(int argc, char** argv) {
                 require(window->isAlive(), "Application closed during mode change");
             }
         };
+        const bool wayland=nijiexpose::render::isWaylandWindow();
         auto requireVisibleFrame = [&] {
+            if(wayland) {
+                int w=0,h=0;
+                require(SDL_GetWindowSize(native,&w,&h) && w>0 && h>0,"Invalid Wayland window dimensions");
+                return; // Wayland does not expose the absolute window position.
+            }
             SDL_Rect area{};
             int x=0, y=0, w=0, h=0, top=0, left=0, bottom=0, right=0;
             require(SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(native), &area), SDL_GetError());
@@ -119,6 +125,15 @@ int main(int argc, char** argv) {
         requireVisibleFrame();
         requireNativeFrame(false);
         requireDropRegistration(true);
+        // Check the public transition guard, not just the disabled UI.
+        auto scene=nijiexpose::scene::insScene();
+        auto model=scene->sceneItems.front()->puppet;
+        require(scene->removeSceneItem(scene->sceneItems.front()),"Cannot remove model for empty-scene test");
+        window->setTransparentMode(true);
+        frames();
+        require(!nijiexpose::render::transparentWindow && !(SDL_GetWindowFlags(native)&SDL_WINDOW_BORDERLESS),
+                "Empty scene entered transparent mode");
+        scene->addPuppet(argv[1],model);
         for (int cycle = 0; cycle < 3; ++cycle) {
             if (cycle==1) {
                 require(SDL_MaximizeWindow(native), SDL_GetError());
@@ -129,8 +144,13 @@ int main(int argc, char** argv) {
             require(nijiexpose::render::transparentWindow, "Transparent mode failed");
             require(SDL_GetWindowFlags(native) & SDL_WINDOW_BORDERLESS,
                     "Transparent window has a title bar");
-            require(!(SDL_GetWindowFlags(native) & SDL_WINDOW_RESIZABLE),
-                    "Transparent window retains a resize frame");
+            if(wayland) {
+                require(SDL_GetWindowFlags(native)&SDL_WINDOW_RESIZABLE,"Wayland overlay must remain resizable to maximize");
+                require(SDL_GetWindowFlags(native)&SDL_WINDOW_MAXIMIZED,"Wayland overlay did not maximize");
+            } else {
+                require(!(SDL_GetWindowFlags(native) & SDL_WINDOW_RESIZABLE),
+                        "Transparent window retains a resize frame");
+            }
             int top=0, left=0, bottom=0, right=0;
             require(SDL_GetWindowBordersSize(native,&top,&left,&bottom,&right),SDL_GetError());
             require(top==0 && left==0 && bottom==0 && right==0,
@@ -139,11 +159,15 @@ int main(int argc, char** argv) {
             requireDropRegistration(false);
             SDL_Rect transparentArea{};
             int tx=0,ty=0,tw=0,th=0;
-            SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(native),&transparentArea);
-            SDL_GetWindowPosition(native,&tx,&ty);
-            SDL_GetWindowSize(native,&tw,&th);
-            require(tx==transparentArea.x && ty==transparentArea.y && tw==transparentArea.w && th==transparentArea.h,
-                    "Transparent window does not cover the work area");
+            if(!wayland) {
+                SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(native),&transparentArea);
+                SDL_GetWindowPosition(native,&tx,&ty);
+                SDL_GetWindowSize(native,&tw,&th);
+                require(tx==transparentArea.x && ty==transparentArea.y && tw==transparentArea.w && th==transparentArea.h,
+                        "Transparent window does not cover the work area");
+            } else {
+                require(SDL_GetWindowSize(native,&tw,&th) && tw>0 && th>0,"Invalid maximized surface size");
+            }
 #if defined(_WIN32) && defined(NIJIEXPOSE_VULKAN)
             if (cycle==0) {
                 auto& context=nijiexpose::vulkan::context();
@@ -180,12 +204,14 @@ int main(int argc, char** argv) {
 #endif
             auto nav = ImGui::FindWindowByName("nijikan_shell_nav###nijikan_shell_nav");
             require(!nav || !nav->Active, "Navigation remained visible in transparent mode");
-            require(SDL_SetWindowSize(native, 900 + cycle * 40, 700 + cycle * 20), SDL_GetError());
-            SDL_Rect area{};
-            require(SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(native), &area), SDL_GetError());
-            // A borderless window may touch the top edge. Restoring decorations
-            // must make room for the caption instead of placing it offscreen.
-            require(SDL_SetWindowPosition(native, area.x, area.y), SDL_GetError());
+            if(!wayland) {
+                require(SDL_SetWindowSize(native, 900 + cycle * 40, 700 + cycle * 20), SDL_GetError());
+                SDL_Rect area{};
+                require(SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(native), &area), SDL_GetError());
+                // A borderless window may touch the top edge. Restoring decorations
+                // must make room for the caption instead of placing it offscreen.
+                require(SDL_SetWindowPosition(native, area.x, area.y), SDL_GetError());
+            }
             frames();
 #ifdef __linux__
             if (cycle==0) {
@@ -215,6 +241,13 @@ int main(int argc, char** argv) {
             require(nijiexpose::scene::insScene()->sceneItems.size() == 1,
                     "Mode change lost the model");
         }
+        window->setTransparentMode(true);
+        frames();
+        require(nijiexpose::render::transparentWindow,"Cannot enter mascot mode for deletion test");
+        require(scene->removeSceneItem(scene->sceneItems.front()),"Cannot remove last mascot");
+        frames();
+        require(!nijiexpose::render::transparentWindow,"Last-model deletion left invisible overlay active");
+        scene->addPuppet(argv[1],model);
 #ifdef _WIN32
         // Preserve independently disabled file/text events, including across
         // repeated configuration (resize) and destruction while transparent.

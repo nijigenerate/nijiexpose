@@ -48,6 +48,7 @@ class Context {
   VkFence lastSubmit_{};
   Buffer pointerPixel_{};
   bool pointerPixelPending_ = false;
+  bool waylandMaskPending_ = false;
   int pointerX_ = 0, pointerY_ = 0;
   bool rebuild_ = false, imgui_ = false;
   int throttle_ = 1;

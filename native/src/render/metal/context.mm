@@ -126,10 +126,11 @@ void Context::present(ImDrawData* data, const Image& scene) {
     pass.colorAttachments[0].storeAction=MTLStoreActionStore;
     auto encoder=[p->command renderCommandEncoderWithDescriptor:pass];
     encoder.label=@"Scene and UI presentation";
-    const uint32_t transparent=render::transparentWindow;
+    const uint32_t transparent=render::usesDesktopAlpha();
     [encoder setRenderPipelineState:p->presentPipeline];
     [encoder setFragmentTexture:native(scene) atIndex:0];
     [encoder setFragmentBytes:&transparent length:sizeof(transparent) atIndex:0];
+    [encoder setFragmentBytes:render::backgroundColor.data() length:4*sizeof(float) atIndex:1];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     ImGui_ImplMetal_RenderDrawData(data,p->command,encoder);
     [encoder endEncoding];

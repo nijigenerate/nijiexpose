@@ -6,6 +6,7 @@
 #include <array>
 #include <algorithm>
 #include <unordered_map>
+#include "render/window_mode.hpp"
 namespace nijiexpose::ogl {
 using nicxlive::core::inSetViewport;
 using nicxlive::core::inGetClearColor;
@@ -14,7 +15,10 @@ thread_local vec3 inSceneAmbientLight{1, 1, 1};
 std::shared_ptr<nicxlive::core::Texture> boundAlbedo;
 static int viewportWidth() { int w,h; nicxlive::core::inGetViewport(w,h); return w; }
 static int viewportHeight() { int w,h; nicxlive::core::inGetViewport(w,h); return h; }
-static vec4 clearColor() { vec4 c; inGetClearColor(c.x,c.y,c.z,c.w); return c; }
+static vec4 clearColor() {
+    if (render::transparentWindow) return {0,0,0,0};
+    vec4 c; inGetClearColor(c.x,c.y,c.z,c.w); return c;
+}
 struct PostProcessingShader {
     PostProcessingShader() = default;
 
@@ -297,9 +301,9 @@ void oglPostProcessScene() {
     
     bool targetBuffer = false;
 
-    // These are passed to glSetClearColor for transparent export
-    float r, g, b, a;
-    inGetClearColor(r, g, b, a);
+    // Keep the mascot clear transparent even during post-processing.
+    const auto clear=clearColor();
+    const float r=clear.x, g=clear.y, b=clear.z, a=clear.w;
 
     // Render area
     vec4 area{0, 0, float(viewportWidth()), float(viewportHeight())};

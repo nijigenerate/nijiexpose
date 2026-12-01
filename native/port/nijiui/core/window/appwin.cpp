@@ -185,6 +185,9 @@ void InApplicationWindow::updateUIScale() {
 
 InApplicationWindow::~InApplicationWindow() { cleanup(); }
 void InApplicationWindow::cleanup() {
+#ifdef __linux__
+    if(nijiexpose::render::isWaylandWindow())nijiexpose::render::configureWindowTransparency(window,false);
+#endif
 #ifdef _WIN32
     // Restore SDL's application-wide drop policy before destroying its window.
     nijiexpose::render::restoreWindowDropEvents(window);
@@ -223,28 +226,51 @@ void InApplicationWindow::setIcon(const nicxlive::core::ShallowTexture& texture)
     if(!success)throw std::runtime_error(SDL_GetError());
 }
 void InApplicationWindow::setBorderlessTransparency(bool enabled) {
+    const bool wayland=nijiexpose::render::isWaylandWindow();
     if (enabled) {
         normalWindowMaximized=(SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED)!=0;
         if (normalWindowMaximized) {
             SDL_RestoreWindow(window);
             SDL_SyncWindow(window);
         }
-        SDL_GetWindowPosition(window,&normalWindowX,&normalWindowY);
+        if (!wayland) SDL_GetWindowPosition(window,&normalWindowX,&normalWindowY);
         SDL_GetWindowSize(window,&normalWindowWidth,&normalWindowHeight);
     }
-    // A resizable borderless SDL window still has a native sizing frame on Windows.
-    SDL_SetWindowResizable(window,!enabled);
-    SDL_SetWindowBordered(window,!enabled);
-    SDL_SetWindowAlwaysOnTop(window,enabled);
-    if (enabled) {
-        SDL_Rect area{};
-        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window),&area)) {
-            SDL_SetWindowPosition(window,area.x,area.y);
-            SDL_SetWindowSize(window,area.w,area.h);
+    if (wayland) {
+        // xdg-toplevel cannot position itself. Keep it resizable so the
+        // compositor can maximize it; do not request a fictitious screen origin.
+        if (enabled) {
+            if (!SDL_SetWindowBordered(window,false) || !SDL_MaximizeWindow(window) ||
+                !SDL_SyncWindow(window) || !(SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED)) {
+                SDL_RestoreWindow(window);
+                SDL_SetWindowBordered(window,true);
+                SDL_SyncWindow(window);
+                SDL_SetWindowSize(window,normalWindowWidth,normalWindowHeight);
+                if (normalWindowMaximized) SDL_MaximizeWindow(window);
+                throw std::runtime_error("Wayland compositor did not maximize transparent window");
+            }
+        } else {
+            SDL_RestoreWindow(window);
+            SDL_SetWindowBordered(window,true);
+            SDL_SyncWindow(window);
+            if (normalWindowWidth>0 && normalWindowHeight>0)
+                SDL_SetWindowSize(window,normalWindowWidth,normalWindowHeight);
         }
-    } else if (normalWindowWidth>0 && normalWindowHeight>0) {
-        SDL_SetWindowSize(window,normalWindowWidth,normalWindowHeight);
-        SDL_SetWindowPosition(window,normalWindowX,normalWindowY);
+    } else {
+        // A resizable borderless SDL window still has a native sizing frame on Windows.
+        SDL_SetWindowResizable(window,!enabled);
+        SDL_SetWindowBordered(window,!enabled);
+        SDL_SetWindowAlwaysOnTop(window,enabled);
+        if (enabled) {
+            SDL_Rect area{};
+            if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window),&area)) {
+                SDL_SetWindowPosition(window,area.x,area.y);
+                SDL_SetWindowSize(window,area.w,area.h);
+            }
+        } else if (normalWindowWidth>0 && normalWindowHeight>0) {
+            SDL_SetWindowSize(window,normalWindowWidth,normalWindowHeight);
+            SDL_SetWindowPosition(window,normalWindowX,normalWindowY);
+        }
     }
     SDL_SyncWindow(window);
     nijiexpose::render::transparentWindow=enabled;
@@ -253,7 +279,7 @@ void InApplicationWindow::setBorderlessTransparency(bool enabled) {
     gpuContext->resize();
 #endif
     nijiexpose::render::configureWindowTransparency(window,enabled);
-    if (!enabled) fitDecoratedWindowToDisplay(window);
+    if (!enabled && !wayland) fitDecoratedWindowToDisplay(window);
     if (!enabled && normalWindowMaximized) SDL_MaximizeWindow(window);
 }
 void InApplicationWindow::setThrottlingRate(int rate) {
@@ -392,6 +418,37 @@ void InApplicationWindow::update() {
         nijiexpose::ogl::glBlitFramebuffer(0,0,pixelWidth_,pixelHeight_,0,0,pixelWidth_,pixelHeight_,GL_COLOR_BUFFER_BIT,GL_NEAREST);
     }
 #ifdef NIJIEXPOSE_DYNAMIC_MOUSE_PASSTHROUGH
+#ifdef __linux__
+    if(nijiexpose::render::isWaylandWindow()) {
+        if(nijiexpose::render::waylandInputMaskDue(window) && pixelWidth_>0 && pixelHeight_>0) {
+            std::vector<unsigned char> rgba(std::size_t(pixelWidth_)*pixelHeight_*4);
+            GLint framebuffer,buffer,alignment,rowLength,skipRows,skipPixels,packBuffer;
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&framebuffer);
+            glGetIntegerv(GL_READ_BUFFER,&buffer);
+            glGetIntegerv(GL_PACK_ALIGNMENT,&alignment);
+            glGetIntegerv(GL_PACK_ROW_LENGTH,&rowLength);
+            glGetIntegerv(GL_PACK_SKIP_ROWS,&skipRows);
+            glGetIntegerv(GL_PACK_SKIP_PIXELS,&skipPixels);
+            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&packBuffer);
+            nijiexpose::ogl::glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+            nijiexpose::ogl::glReadBuffer(GL_BACK);
+            nijiexpose::ogl::glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_ALIGNMENT,1);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_ROW_LENGTH,0);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_SKIP_ROWS,0);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_SKIP_PIXELS,0);
+            ::glReadPixels(0,0,pixelWidth_,pixelHeight_,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+            nijiexpose::ogl::glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
+            nijiexpose::ogl::glReadBuffer(buffer);
+            nijiexpose::ogl::glBindBuffer(GL_PIXEL_PACK_BUFFER,packBuffer);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_ALIGNMENT,alignment);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_ROW_LENGTH,rowLength);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_SKIP_ROWS,skipRows);
+            nijiexpose::ogl::glPixelStorei(GL_PACK_SKIP_PIXELS,skipPixels);
+            nijiexpose::render::updateWaylandInputRegion(window,rgba.data(),pixelWidth_,pixelHeight_,true);
+        }
+    } else
+#endif
     if (nijiexpose::render::transparentWindow) {
         int w=0,h=0,x=0,y=0;
         SDL_GetWindowSizeInPixels(window,&w,&h);

@@ -8,6 +8,7 @@
 #include <iostream>
 #include <functional>
 #include <algorithm>
+#include <cmath>
 namespace core=nicxlive::core;
 namespace vk=nijiexpose::vulkan;
 void check(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
@@ -42,6 +43,19 @@ int main() {
      context.present(ImGui::GetDrawData(),backend->sceneImage());context.idle();
      return backend->readTexture(read?read:backend->renderImageHandle());
     };
+    // The opaque presentation pass must not modify the scene/export target.
+    // These are premultiplied clear values, matching the core rendering contract.
+    for(float a:{0.f,.25f,.5f,1.f}) {
+     core::inSetClearColor(.8f*a,.4f*a,.2f*a,a);
+     const auto pixels=frame([]{});
+     check(!pixels.empty(),"Empty Vulkan readback");
+     const int expected[]={int(std::lround(.8f*a*255)),int(std::lround(.4f*a*255)),
+                           int(std::lround(.2f*a*255)),int(std::lround(a*255))};
+     for(size_t i=0;i<pixels.size();i+=4)
+      for(int c=0;c<4;++c)
+       check(std::abs(int(pixels[i+c])-expected[c])<=1,"Vulkan clear/presentation changed premultiplied scene alpha");
+    }
+    core::inSetClearColor(0,0,0,0);
     {
      auto edgeTexture=std::make_shared<core::Texture>(red,16,16,4,4,false,false);
      auto edgeMesh=part->mesh->copy();

@@ -158,6 +158,7 @@ private:
     }
     void applyTransparentMode(bool enabled) {
         if(enabled==transparentMode)return;
+        if(enabled && insScene()->sceneItems.empty())return;
         if(enabled)createTray();
         try {setBorderlessTransparency(enabled);}
         catch(...) {if(enabled)destroyTray();throw;}
@@ -618,21 +619,23 @@ private:
         return "\ue2c8";
     }
 
-    bool drawNavEntry(std::string id, std::string icon, std::string label, bool selected, bool compact) {
+    bool drawNavEntry(std::string id, std::string icon, std::string label, bool selected, bool compact, bool enabled=true) {
         ImVec2 pos;
         pos = ImGui::GetCursorScreenPos();
 
         const float scale=inGetUILayoutScale();
         const float width = (!compact && navExpanded ? 172.0f : 44.0f)*scale;
         const float height = 44.0f*scale;
+        ImGui::BeginDisabled(!enabled);
         bool clicked = ImGui::InvisibleButton(id.c_str(), ImVec2(width, height));
-        bool hovered = ImGui::IsItemHovered();
+        bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+        ImGui::EndDisabled();
 
         auto drawList = ImGui::GetWindowDrawList();
         ImVec2 minPos = pos;
         ImVec2 maxPos = ImVec2(pos.x + width, pos.y + height);
-        float visualAlpha = navVisualAlpha();
-        if (selected || hovered) {
+        float visualAlpha = navVisualAlpha() * (enabled ? 1.0f : ImGui::GetStyle().DisabledAlpha);
+        if (enabled && (selected || hovered)) {
             vec4 bg = selected ? ACCENT_SOFT : vec4(0.12f, 0.16f, 0.23f, 0.05f);
             bg = withAlpha(bg, visualAlpha);
             drawList->AddRectFilled(minPos, maxPos, ImGui::ColorConvertFloat4ToU32(ImVec4(bg.x, bg.y, bg.z, bg.w)), 16.0f*scale);
@@ -657,9 +660,9 @@ private:
         }
 
         if (hovered) {
-            uiImTooltip(_(label));
+            uiImTooltip(enabled ? _(label) : _("Load a model first"));
         }
-        return clicked;
+        return enabled && clicked;
     }
 
     bool drawIconOnlyEntry(std::string id, std::string icon, ImVec2 pos, float size, vec4 iconColor, bool hoveredBg) {
@@ -691,8 +694,8 @@ private:
         }
     }
 
-    void drawUtilityButton(std::string icon, std::string label, std::function<void()> action, bool compact) {
-        if (drawNavEntry("utility_" + label, icon, label, false, compact)) {
+    void drawUtilityButton(std::string icon, std::string label, std::function<void()> action, bool compact, bool enabled=true) {
+        if (drawNavEntry("utility_" + label, icon, label, false, compact, enabled)) {
             action();
         }
     }
@@ -784,7 +787,7 @@ private:
             }
 
             if(compact)uiImSameLine();
-            drawUtilityButton("\ue3c2","Transparent window",[&]{setTransparentMode(true);},compact);
+            drawUtilityButton("\ue3c2","Transparent window",[&]{setTransparentMode(true);},compact,!insScene()->sceneItems.empty());
 
             if (compact) {
                 uiImSameLine();
@@ -988,7 +991,7 @@ protected:
         insSendFrame();
         ogl::glBindFramebuffer(GL_FRAMEBUFFER, 0);
         auto mode=ogl::PresentationMode::Opaque;
-        if(transparentMode) {
+        if(render::usesDesktopAlpha()) {
 #ifdef _WIN32
             mode=ogl::PresentationMode::ColorKey;
 #else
@@ -1004,6 +1007,8 @@ protected:
 
     void onPlatformUpdate() override {
         SDL_UpdateTrays();
+        // Also guard deletion through the tray, control API or plugins.
+        if(transparentMode && insScene()->sceneItems.empty())pendingTransparent=false;
         if(pendingTransparent) {
             auto enabled=*pendingTransparent;pendingTransparent.reset();
             try{applyTransparentMode(enabled);}

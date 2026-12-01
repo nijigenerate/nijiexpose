@@ -1,5 +1,6 @@
 #include "nijilive/opengl/backend.hpp"
 #include "nijimi/opengl/present.hpp"
+#include "render/scene_alpha.hpp"
 #include <core/runtime_state.hpp>
 #include <SDL3/SDL.h>
 #include <array>
@@ -57,6 +58,13 @@ int main() {
                 "Presentation changed the alpha of the transparent scene");
         for (int channel = 0; channel < 3; ++channel)
             require(opaque[channel] == transparent[channel], "Opaque mode changed scene colors");
+        nijiexpose::render::backgroundColor={.5f,.25f,0,.5f};
+        const auto matte=readPresented(gl::PresentationMode::Opaque);
+        require(std::abs(int(matte[0])-128)<=1 && std::abs(int(matte[1])-64)<=1 && matte[3]==255,
+                "Opaque preview did not composite the matte behind the scene");
+        require(readPresented(gl::PresentationMode::Transparent)==transparent,
+                "Opaque preview altered the transparent scene");
+        nijiexpose::render::backgroundColor={0,0,0,0};
         const auto keyed = readPresented(gl::PresentationMode::ColorKey);
         require(keyed[3] == 255 && std::abs(int(keyed[0]) - 128) <= 1,
                 "Color-key mode lost the straight-alpha model color");
