@@ -106,8 +106,7 @@ struct WaylandInputState {
     wl_event_queue* queue=nullptr;
     wl_registry* registry=nullptr;
     wl_compositor* compositor=nullptr;
-    Uint64 lastSample=0;
-    bool sampled=false, initialized=false, warned=false;
+    bool initialized=false, warned=false;
     int width=0,height=0;
     std::vector<InputRect> rects;
     ~WaylandInputState() {
@@ -158,15 +157,10 @@ void resetWaylandInputRegion(SDL_Window* window) {
     // The next SDL/EGL/Vulkan buffer commit applies the pending region.
 }
 }
-bool waylandInputMaskDue(SDL_Window* window) {
+bool canUpdateWaylandInputRegion(SDL_Window* window) {
     if(!isWaylandWindow() || !transparentWindow)return false;
     auto* state=waylandState(window);
-    if(!state || !state->compositor)return false;
-    const auto now=SDL_GetTicks();
-    if(state->sampled && now-state->lastSample<33)return false;
-    state->sampled=true;
-    state->lastSample=now;
-    return true;
+    return state && state->compositor && state->surface;
 }
 void updateWaylandInputRegion(SDL_Window* window,const unsigned char* pixels,int pw,int ph,bool bottomUp) {
     if(!isWaylandWindow() || !transparentWindow)return;
@@ -176,8 +170,8 @@ void updateWaylandInputRegion(SDL_Window* window,const unsigned char* pixels,int
     if(!SDL_GetWindowSize(window,&lw,&lh) || lw<=0 || lh<=0 || pw<=0 || ph<=0)return;
     // SDL normally exposes surface-local logical units on Wayland. When
     // scale-to-display is explicitly enabled, SDL coordinates are pixels.
-    if(SDL_GetHintBoolean("SDL_VIDEO_WAYLAND_SCALE_TO_DISPLAY",false)) {
-        const float scale=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(window));
+    if(SDL_GetHintBoolean(SDL_HINT_VIDEO_WAYLAND_SCALE_TO_DISPLAY,false)) {
+        const float scale=SDL_GetWindowDisplayScale(window);
         if(scale>0.f){lw=std::max(1,int(std::lround(lw/scale)));lh=std::max(1,int(std::lround(lh/scale)));}
     }
     auto rects=inputRects(pixels,pw,ph,lw,lh,bottomUp);

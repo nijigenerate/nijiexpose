@@ -151,10 +151,13 @@ int main(int argc, char** argv) {
                 require(!(SDL_GetWindowFlags(native) & SDL_WINDOW_RESIZABLE),
                         "Transparent window retains a resize frame");
             }
-            int top=0, left=0, bottom=0, right=0;
-            require(SDL_GetWindowBordersSize(native,&top,&left,&bottom,&right),SDL_GetError());
-            require(top==0 && left==0 && bottom==0 && right==0,
-                    "Transparent window has native borders");
+            // SDL's Wayland backend does not expose native border sizes.
+            if(!wayland) {
+                int top=0, left=0, bottom=0, right=0;
+                require(SDL_GetWindowBordersSize(native,&top,&left,&bottom,&right),SDL_GetError());
+                require(top==0 && left==0 && bottom==0 && right==0,
+                        "Transparent window has native borders");
+            }
             requireNativeFrame(true);
             requireDropRegistration(false);
             SDL_Rect transparentArea{};

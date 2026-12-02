@@ -223,7 +223,15 @@ void InApplicationWindow::setIcon(const nicxlive::core::ShallowTexture& texture)
     SDL_DestroySurface(windowIcon);
     windowIcon=SDL_DuplicateSurface(surface);
     SDL_DestroySurface(surface);
-    if(!success)throw std::runtime_error(SDL_GetError());
+    if(!success) {
+#ifdef __linux__
+        // Some Wayland compositors do not implement xdg_toplevel_icon_v1.
+        if(!nijiexpose::render::isWaylandWindow())throw std::runtime_error(SDL_GetError());
+        SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,"%s",SDL_GetError());
+#else
+        throw std::runtime_error(SDL_GetError());
+#endif
+    }
 }
 void InApplicationWindow::setBorderlessTransparency(bool enabled) {
     const bool wayland=nijiexpose::render::isWaylandWindow();
@@ -239,22 +247,26 @@ void InApplicationWindow::setBorderlessTransparency(bool enabled) {
     if (wayland) {
         // xdg-toplevel cannot position itself. Keep it resizable so the
         // compositor can maximize it; do not request a fictitious screen origin.
-        if (enabled) {
-            if (!SDL_SetWindowBordered(window,false) || !SDL_MaximizeWindow(window) ||
-                !SDL_SyncWindow(window) || !(SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED)) {
-                SDL_RestoreWindow(window);
-                SDL_SetWindowBordered(window,true);
-                SDL_SyncWindow(window);
-                SDL_SetWindowSize(window,normalWindowWidth,normalWindowHeight);
-                if (normalWindowMaximized) SDL_MaximizeWindow(window);
-                throw std::runtime_error("Wayland compositor did not maximize transparent window");
-            }
-        } else {
+        auto restoreDecoratedWindow = [&] {
+            nijiexpose::render::configureWindowTransparency(window,false);
             SDL_RestoreWindow(window);
+            // Wait for the unmaximized configure before showing the frame.
+            // Otherwise libdecor can create the resize shadow above the titlebar.
+            SDL_SyncWindow(window);
             SDL_SetWindowBordered(window,true);
             SDL_SyncWindow(window);
             if (normalWindowWidth>0 && normalWindowHeight>0)
                 SDL_SetWindowSize(window,normalWindowWidth,normalWindowHeight);
+        };
+        if (enabled) {
+            if (!SDL_SetWindowBordered(window,false) || !SDL_MaximizeWindow(window) ||
+                !SDL_SyncWindow(window) || !(SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED)) {
+                restoreDecoratedWindow();
+                if (normalWindowMaximized) SDL_MaximizeWindow(window);
+                throw std::runtime_error("Wayland compositor did not maximize transparent window");
+            }
+        } else {
+            restoreDecoratedWindow();
         }
     } else {
         // A resizable borderless SDL window still has a native sizing frame on Windows.
@@ -278,7 +290,8 @@ void InApplicationWindow::setBorderlessTransparency(bool enabled) {
 #ifndef NIJIEXPOSE_OPENGL
     gpuContext->resize();
 #endif
-    nijiexpose::render::configureWindowTransparency(window,enabled);
+    if (enabled || !wayland)
+        nijiexpose::render::configureWindowTransparency(window,enabled);
     if (!enabled && !wayland) fitDecoratedWindowToDisplay(window);
     if (!enabled && normalWindowMaximized) SDL_MaximizeWindow(window);
 }
@@ -420,7 +433,7 @@ void InApplicationWindow::update() {
 #ifdef NIJIEXPOSE_DYNAMIC_MOUSE_PASSTHROUGH
 #ifdef __linux__
     if(nijiexpose::render::isWaylandWindow()) {
-        if(nijiexpose::render::waylandInputMaskDue(window) && pixelWidth_>0 && pixelHeight_>0) {
+        if(pixelWidth_>0 && pixelHeight_>0 && nijiexpose::render::canUpdateWaylandInputRegion(window)) {
             std::vector<unsigned char> rgba(std::size_t(pixelWidth_)*pixelHeight_*4);
             GLint framebuffer,buffer,alignment,rowLength,skipRows,skipPixels,packBuffer;
             glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&framebuffer);
