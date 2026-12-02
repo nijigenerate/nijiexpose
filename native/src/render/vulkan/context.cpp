@@ -211,7 +211,6 @@ void Context::resize() {
   }
   idle();
   pointerPixelPending_=false;
-  waylandMaskPending_=false;
   VkPresentModeKHR modes[] = {throttle_ > 0 ? VK_PRESENT_MODE_FIFO_KHR
                                             : VK_PRESENT_MODE_IMMEDIATE_KHR,
                               VK_PRESENT_MODE_FIFO_KHR};
@@ -267,25 +266,23 @@ bool Context::beginFrame() {
     check(vkWaitForFences(device, 1, &lastSubmit_, VK_TRUE, UINT64_MAX));
 #ifdef NIJIEXPOSE_DYNAMIC_MOUSE_PASSTHROUGH
 #ifdef __linux__
-  if (render::isWaylandWindow()) {
-    if(render::transparentWindow && waylandMaskPending_)
-      render::updateWaylandInputRegion(window_,static_cast<const unsigned char*>(pointerPixel_.mapped),swap_.Width,swap_.Height,false);
-  } else
+  if (!render::isWaylandWindow())
 #endif
-  if (render::transparentWindow) {
-    int x=0, y=0;
-    const bool inside=render::windowPointerPixel(window_,swap_.Width,swap_.Height,x,y);
-    const bool valid=pointerPixelPending_ && x==pointerX_ && y==pointerY_;
-    const bool transparent=!inside || (valid && static_cast<uint8_t*>(pointerPixel_.mapped)[3]<8);
-    // Retain only drags begun in this window. Consume the single-pixel
-    // sample after the existing frame fence; no additional GPU wait/readback.
-    render::updateWindowMousePassthrough(window_,transparent,!inside || valid);
-  } else {
-    render::updateWindowMousePassthrough(window_,false);
+  {
+    if (render::transparentWindow) {
+      int x=0, y=0;
+      const bool inside=render::windowPointerPixel(window_,swap_.Width,swap_.Height,x,y);
+      const bool valid=pointerPixelPending_ && x==pointerX_ && y==pointerY_;
+      const bool transparent=!inside || (valid && static_cast<uint8_t*>(pointerPixel_.mapped)[3]<8);
+      // Retain only drags begun in this window. Consume the single-pixel
+      // sample after the existing frame fence; no additional GPU wait/readback.
+      render::updateWindowMousePassthrough(window_,transparent,!inside || valid);
+    } else {
+      render::updateWindowMousePassthrough(window_,false);
+    }
   }
 #endif
   pointerPixelPending_=false;
-  waylandMaskPending_=false;
 #ifdef _WIN32
   if (spoutBridge_ && !spoutBridge_->beginFrame())
     return false;
@@ -430,12 +427,14 @@ void Context::present(ImDrawData *data, Image &scene) {
   vkCmdEndRenderPass(command);
 #ifdef NIJIEXPOSE_DYNAMIC_MOUSE_PASSTHROUGH
 #ifdef __linux__
+  bool updateWaylandRegion = false;
   if (render::isWaylandWindow()) {
     const auto format=swap_.SurfaceFormat.format;
-    if(render::waylandInputMaskDue(window_) &&
+    if(render::canUpdateWaylandInputRegion(window_) &&
        (format==VK_FORMAT_B8G8R8A8_UNORM || format==VK_FORMAT_R8G8B8A8_UNORM ||
         format==VK_FORMAT_B8G8R8A8_SRGB || format==VK_FORMAT_R8G8B8A8_SRGB)) {
-      ensureBuffer(pointerPixel_,VkDeviceSize(swap_.Width)*swap_.Height*4,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+      ensureBuffer(pointerPixel_, VkDeviceSize(swap_.Width) * swap_.Height * 4,
+                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
       back.layout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
       transition(command,back,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
       VkBufferImageCopy copy{};
@@ -443,7 +442,7 @@ void Context::present(ImDrawData *data, Image &scene) {
       copy.imageExtent={uint32_t(swap_.Width),uint32_t(swap_.Height),1};
       vkCmdCopyImageToBuffer(command,back.handle,back.layout,pointerPixel_.handle,1,&copy);
       transition(command,back,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-      waylandMaskPending_=true;
+      updateWaylandRegion = true;
     }
   } else
 #endif
@@ -479,6 +478,23 @@ void Context::present(ImDrawData *data, Image &scene) {
   check(vkResetFences(device, 1, &f.Fence));
   check(vkQueueSubmit(queue, 1, &s, f.Fence));
   lastSubmit_ = f.Fence;
+#if defined(__linux__) && defined(NIJIEXPOSE_DYNAMIC_MOUSE_PASSTHROUGH)
+  if (updateWaylandRegion) {
+    // wl_surface input regions take effect with the next buffer commit.
+    // Publish the mask for this frame before WSI presents its buffer.
+    check(vkWaitForFences(device, 1, &f.Fence, VK_TRUE, UINT64_MAX));
+    lastSubmit_ = VK_NULL_HANDLE;
+    auto *pixels = static_cast<const unsigned char *>(pointerPixel_.mapped);
+    if (!(pointerPixel_.memoryFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
+      // Some drivers only expose uncached coherent memory. Copy it in bulk
+      // before scanning individual alpha bytes or revisiting scaled pixels.
+      waylandReadbackScratch_.resize(size_t(swap_.Width) * swap_.Height * 4);
+      std::memcpy(waylandReadbackScratch_.data(), pixels, waylandReadbackScratch_.size());
+      pixels = waylandReadbackScratch_.data();
+    }
+    render::updateWaylandInputRegion(window_, pixels, swap_.Width, swap_.Height, false);
+  }
+#endif
   VkPresentInfoKHR p{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
   p.waitSemaphoreCount = 1;
   p.pWaitSemaphores =
@@ -494,13 +510,28 @@ void Context::present(ImDrawData *data, Image &scene) {
   swap_.SemaphoreIndex = (swap_.SemaphoreIndex + 1) % swap_.SemaphoreCount;
   command = VK_NULL_HANDLE;
 }
-uint32_t Context::memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const {
+uint32_t Context::memoryType(uint32_t bits, VkMemoryPropertyFlags flags,
+                             VkMemoryPropertyFlags preferred,
+                             VkMemoryPropertyFlags *selected) const {
   VkPhysicalDeviceMemoryProperties p;
   vkGetPhysicalDeviceMemoryProperties(physical, &p);
-  for (uint32_t i = 0; i < p.memoryTypeCount; ++i)
-    if ((bits & (1u << i)) && (p.memoryTypes[i].propertyFlags & flags) == flags)
-      return i;
-  throw std::runtime_error("No suitable Vulkan memory type");
+  uint32_t index = p.memoryTypeCount;
+  for (uint32_t i = 0; i < p.memoryTypeCount; ++i) {
+    const auto properties = p.memoryTypes[i].propertyFlags;
+    if (!(bits & (1u << i)) || (properties & flags) != flags)
+      continue;
+    if ((properties & preferred) == preferred) {
+      index = i;
+      break;
+    }
+    if (index == p.memoryTypeCount)
+      index = i;
+  }
+  if (index == p.memoryTypeCount)
+    throw std::runtime_error("No suitable Vulkan memory type");
+  if (selected)
+    *selected = p.memoryTypes[index].propertyFlags;
+  return index;
 }
 void Context::destroy(Buffer &b) {
   if (b.mapped)
@@ -512,7 +543,8 @@ void Context::destroy(Buffer &b) {
   b = {};
 }
 void Context::ensureBuffer(Buffer &b, VkDeviceSize bytes,
-                           VkBufferUsageFlags usage) {
+                           VkBufferUsageFlags usage,
+                           VkMemoryPropertyFlags preferredMemory) {
   if (bytes <= b.capacity)
     return;
   destroy(b);
@@ -527,7 +559,8 @@ void Context::ensureBuffer(Buffer &b, VkDeviceSize bytes,
   a.allocationSize = req.size;
   a.memoryTypeIndex =
       memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                 preferredMemory, &b.memoryFlags);
   check(vkAllocateMemory(device, &a, nullptr, &b.memory));
   check(vkBindBufferMemory(device, b.handle, b.memory, 0));
   check(vkMapMemory(device, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped));

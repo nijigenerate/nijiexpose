@@ -16,7 +16,7 @@ inline bool isWaylandWindow() {
 }
 #ifdef __linux__
 // RGBA/BGRA byte order both have alpha at byte 3. The mask is independent of RGB.
-bool waylandInputMaskDue(SDL_Window* window);
+bool canUpdateWaylandInputRegion(SDL_Window* window);
 void updateWaylandInputRegion(SDL_Window* window,const unsigned char* pixels,
                               int width,int height,bool bottomUp);
 #endif

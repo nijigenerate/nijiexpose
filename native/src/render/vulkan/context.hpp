@@ -17,6 +17,7 @@ struct Buffer {
   VkDeviceMemory memory{};
   VkDeviceSize capacity{};
   void *mapped{};
+  VkMemoryPropertyFlags memoryFlags{};
 };
 struct Image {
   VkImage handle{};
@@ -47,8 +48,10 @@ class Context {
   VkCommandPool uploadPool_{};
   VkFence lastSubmit_{};
   Buffer pointerPixel_{};
+#ifdef __linux__
+  std::vector<unsigned char> waylandReadbackScratch_;
+#endif
   bool pointerPixelPending_ = false;
-  bool waylandMaskPending_ = false;
   int pointerX_ = 0, pointerY_ = 0;
   bool rebuild_ = false, imgui_ = false;
   int throttle_ = 1;
@@ -82,8 +85,11 @@ public:
   bool beginFrame();
   void present(ImDrawData *data, Image &scene);
   void idle();
-  uint32_t memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
-  void ensureBuffer(Buffer &, VkDeviceSize, VkBufferUsageFlags);
+  uint32_t memoryType(uint32_t bits, VkMemoryPropertyFlags flags,
+                      VkMemoryPropertyFlags preferred = 0,
+                      VkMemoryPropertyFlags *selected = nullptr) const;
+  void ensureBuffer(Buffer &, VkDeviceSize, VkBufferUsageFlags,
+                    VkMemoryPropertyFlags preferredMemory = 0);
   void destroy(Buffer &);
   Image createImage(uint32_t, uint32_t, VkFormat, VkImageUsageFlags,
                     VkImageAspectFlags = VK_IMAGE_ASPECT_COLOR_BIT,
