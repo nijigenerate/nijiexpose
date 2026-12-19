@@ -9,8 +9,6 @@ namespace nijiexpose::ogl {
 static bool hasAdvancedBlendSupport() { return SDL_GL_ExtensionSupported("GL_KHR_blend_equation_advanced"); }
 static bool hasAdvancedBlendCoherentSupport() { return SDL_GL_ExtensionSupported("GL_KHR_blend_equation_advanced_coherent"); }
 static void setAdvancedBlendCoherent(bool e) { oglSetAdvancedBlendCoherent(e); }
-static void setLegacyBlendMode(BlendMode m) { oglSetLegacyBlendMode(m); }
-static void setAdvancedBlendEquation(BlendMode m) { oglSetAdvancedBlendEquation(m); }
 static void issueBlendBarrier() {
     auto barrier = reinterpret_cast<PFNGLBLENDBARRIERKHRPROC>(SDL_GL_GetProcAddress("glBlendBarrierKHR"));
     if (!barrier) throw std::runtime_error("Missing glBlendBarrierKHR");
@@ -37,9 +35,6 @@ namespace {
         inAdvancedBlendingCoherent = desiredCoherent;
     }
 
-    void inSetBlendModeLegacy(BlendMode blendingMode) {
-        setLegacyBlendMode(blendingMode);
-    }
 }
 
 /**
@@ -111,12 +106,12 @@ bool inIsAdvancedBlendMode(BlendMode mode) {
 }
 
 void inSetBlendMode(BlendMode blendingMode, bool legacyOnly) {
-    if (!inAdvancedBlending || legacyOnly) inSetBlendModeLegacy(blendingMode);
-    else setAdvancedBlendEquation(blendingMode);
+    if (!inAdvancedBlending || legacyOnly) oglSetLegacyBlendMode(blendingMode);
+    else oglSetAdvancedBlendEquation(blendingMode);
 }
 
 void inBlendModeBarrier(BlendMode mode) {
-    if (inAdvancedBlending && !inAdvancedBlendingCoherent && inIsAdvancedBlendMode(mode)) 
+    if (inAdvancedBlending && !inAdvancedBlendingCoherent && ogl::inIsAdvancedBlendMode(mode))
         issueBlendBarrier();
 }
 

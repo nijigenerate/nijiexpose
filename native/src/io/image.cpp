@@ -33,8 +33,8 @@ std::shared_ptr<nicxlive::core::Puppet> neLoadModelFromImage(const std::string& 
     ogl::enableTextureMipmaps(*texture);
 #endif
     auto part=nodes::Part::createSimple(texture,filename);
-    auto puppet=std::make_shared<Puppet>(part);
-    part->setPuppet(puppet);
+    auto puppet=Puppet::create(part);
+    puppet->finalize();
     return puppet;
 }
 }

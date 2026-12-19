@@ -42,10 +42,9 @@ int main(int argc, char **argv) {
       vk::Context context(window);
       ImGui_ImplSDL3_InitForVulkan(window);
       context.initializeImGui();
-      core::inInit(clockNow);
       auto backend = std::make_shared<vk::Backend>();
       core::inSetRenderBackend(backend);
-      backend->initializeRenderer();
+      core::inInit(clockNow);
       core::inSetViewport(800, 800);
       core::inSetClearColor(.2, .2, .2, 0);
 #ifdef _WIN32

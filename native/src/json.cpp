@@ -1,5 +1,3 @@
-// Compile Boost.JSON once, using the already pinned Boost distribution.
-#include <boost/json/src.hpp>
 #include "json.hpp"
 namespace nijiexpose::json {
 const Value* find(const Value& value, std::string_view name) {

@@ -83,9 +83,9 @@ A Vulkan-capable graphics driver provides the runtime loader. The optional
 OpenGL build requires an OpenGL 3.3 driver.
 
 ```powershell
-cmake -DBOOST_DESTINATION="$PWD/build/boost" -P cmake/FetchBoostHeaders.cmake
+cmake -DBOOST_DESTINATION="$PWD/build/boost" -P cmake/FetchBoostSource.cmake
 $boostRoot = (Get-Content build/boost/prefix.txt -Raw).Trim()
-cmake --preset native-release -DBUILD_TESTING=OFF -DBOOST_ROOT="$boostRoot" -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON
+cmake --preset native-release -DBUILD_TESTING=OFF -DFETCHCONTENT_SOURCE_DIR_BOOST="$boostRoot"
 cmake --build --preset native-release --parallel 3
 cmake --install build/native-release --prefix out/native
 ./out/native/bin/nijiexpose.exe

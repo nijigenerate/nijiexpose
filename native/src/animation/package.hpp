@@ -1,9 +1,12 @@
 #pragma once
 #include "tracking/package.hpp"
-#include "nijilive/animation/player.hpp"
+#include <core/animation/player.hpp>
+#include <core/puppet.hpp>
 #include <core/timing.hpp>
 #include <deque>
 namespace nijiexpose::animation {
+using nicxlive::core::AnimationPlayer;
+using nicxlive::core::AnimationPlaybackRef;
 enum class TriggerType {None,Tracking,Event};
 enum class TriggerEvent {None=0,Load=1,Idle=2,Sleep=4};
 enum class ThresholdDir {None,Down,Up,Both};

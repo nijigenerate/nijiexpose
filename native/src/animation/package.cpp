@@ -38,7 +38,7 @@ void AnimationControl::deserializeFromJson(const json::Value& data){
         readEnum(data,"playThresholdDir",playThresholdDir,directions);readEnum(data,"stopThresholdDir",stopThresholdDir,directions);readEnum(data,"fullStopThresholdDir",fullStopThresholdDir,directions);createSourceDisplayName();
     }else if(type==TriggerType::Event){playEvent=stopEvent=fullStopEvent=0;read(data,"playEvent",playEvent);read(data,"stopEvent",stopEvent);read(data,"fullStopEvent",fullStopEvent);}
 }
-bool AnimationControl::finalize(AnimationPlayer& player){anim=player.createOrGet(name);if(anim){eventQueue.push_back(TriggerEvent::Load);return true;}return false;}
+bool AnimationControl::finalize(AnimationPlayer& player){anim=player.createOrGet(nicxlive::core::AnimationName(name));if(anim){eventQueue.push_back(TriggerEvent::Load);return true;}return false;}
 void AnimationControl::update(){
     bool eventChaged=false;
     if(!eventQueue.empty()){

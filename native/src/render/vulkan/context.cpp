@@ -566,7 +566,7 @@ void Context::ensureBuffer(Buffer &b, VkDeviceSize bytes,
   check(vkMapMemory(device, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped));
 }
 VkSampler Context::createSampler(VkFilter filter, VkSamplerAddressMode address,
-                                 float anisotropy) {
+                                 float anisotropy,bool mipmaps) {
   VkSamplerCreateInfo s{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
   s.magFilter = s.minFilter = filter;
   s.addressModeU = s.addressModeV = s.addressModeW = address;
@@ -574,7 +574,7 @@ VkSampler Context::createSampler(VkFilter filter, VkSamplerAddressMode address,
   s.maxAnisotropy = 1.f;
   if (filter == VK_FILTER_LINEAR) {
     s.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    s.maxLod = VK_LOD_CLAMP_NONE;
+    s.maxLod = mipmaps ? VK_LOD_CLAMP_NONE : 0.f;
     s.maxAnisotropy = std::clamp(anisotropy, 1.f, maxSamplerAnisotropy_);
     s.anisotropyEnable = s.maxAnisotropy > 1.f;
   }

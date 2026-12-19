@@ -134,7 +134,7 @@ void oglExecutePartPacket(const PartDrawPacket& packet) {
 
             renderStage(packet, false);
         } else {
-            if (inUseMultistageBlending(packet.blendMode)) {
+            if (ogl::inUseMultistageBlending(packet.blendMode)) {
                 setupShaderStage(packet, 0, matrix, renderMatrix);
                 renderStage(packet, true);
 
@@ -194,7 +194,7 @@ void setupShaderStage(const PartDrawPacket& packet, int stage, mat4 matrix, mat4
                 partShaderStage1.setUniform(gs1opacity, packet.opacity);
                 partShaderStage1.setUniform(gs1MultColor, packet.clampedTint);
                 partShaderStage1.setUniform(gs1ScreenColor, packet.clampedScreen);
-                inSetBlendMode(packet.blendMode, false);
+                ogl::inSetBlendMode(packet.blendMode, false);
                 break;
             case 1:
                 setDrawBuffersSafe(3, true);
@@ -205,7 +205,7 @@ void setupShaderStage(const PartDrawPacket& packet, int stage, mat4 matrix, mat4
                 partShaderStage2.setUniform(gs2EmissionStrength, packet.emissionStrength);
                 partShaderStage2.setUniform(gs2MultColor, packet.clampedTint);
                 partShaderStage2.setUniform(gs2ScreenColor, packet.clampedScreen);
-                inSetBlendMode(packet.blendMode, true);
+                ogl::inSetBlendMode(packet.blendMode, true);
                 break;
             case 2:
                 setDrawBuffersSafe(3);
@@ -216,7 +216,7 @@ void setupShaderStage(const PartDrawPacket& packet, int stage, mat4 matrix, mat4
                 partShader.setUniform(gEmissionStrength, packet.emissionStrength);
                 partShader.setUniform(gMultColor, packet.clampedTint);
                 partShader.setUniform(gScreenColor, packet.clampedScreen);
-                inSetBlendMode(packet.blendMode, true);
+                ogl::inSetBlendMode(packet.blendMode, true);
                 break;
             default:
                 return;
@@ -279,7 +279,7 @@ void renderStage(const PartDrawPacket& packet, bool advanced) {
         glDisableVertexAttribArray(5);
 
         if (advanced) {
-            inBlendModeBarrier(packet.blendMode);
+            ogl::inBlendModeBarrier(packet.blendMode);
         }
     }
 

@@ -3,6 +3,7 @@
 #include "nijilive/model_io.hpp"
 #include "nijilive/opengl/backend.hpp"
 #include <core/runtime_state.hpp>
+#include <core/timing.hpp>
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <iostream>
@@ -13,9 +14,9 @@ int main(int argc,char** argv){
         check(argc==2,"Expected isolated model file");
         check(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
         auto window=SDL_CreateWindow("SceneItem verification",32,32,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN);check(window,SDL_GetError());check(SDL_GL_CreateContext(window),SDL_GetError());
-        auto backend=std::make_shared<ogl::Backend>();core::inSetRenderBackend(backend);backend->initializeRenderer();core::inSetViewport(32,32);
+        auto backend=std::make_shared<ogl::Backend>();core::inSetRenderBackend(backend);core::inInit([] { return 0.0; });core::inSetViewport(32,32);
         ImGui::CreateContext();tracking::insInitExpressions();
-        auto make=[&]{auto item=std::make_shared<scene::SceneItem>();item->filePath=argv[1];item->puppet=model_io::inLoadPuppet(argv[1]);item->puppet->root->build();item->puppetRoot=item->puppet->root;item->player=std::make_unique<animation::AnimationPlayer>(item->puppet);return item;};
+        auto make=[&]{auto item=std::make_shared<scene::SceneItem>();item->filePath=argv[1];item->puppet=model_io::inLoadPuppet(argv[1]);item->puppet->root->build();item->puppetRoot=item->puppet->root;item->player=animation::AnimationPlayer::create(item->puppet);return item;};
         auto item=make();check(!item->tryLoadBindings()&&!item->tryLoadAnimations(),"Absent extensions should not replace state");
         item->genBindings();item->genBindings();check(item->bindings.size()==1,"Generated duplicate parameter binding");
         item->genAnimationControls();item->genAnimationControls();check(item->animations.size()==1,"Generated duplicate animation control");

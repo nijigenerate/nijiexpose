@@ -95,7 +95,8 @@ public:
                     VkImageAspectFlags = VK_IMAGE_ASPECT_COLOR_BIT,
                     uint32_t mipLevels = 1);
   void destroy(Image &);
-  VkSampler createSampler(VkFilter, VkSamplerAddressMode, float anisotropy = 1.f);
+  VkSampler createSampler(VkFilter, VkSamplerAddressMode, float anisotropy = 1.f,
+                          bool mipmaps = true);
   void transition(VkCommandBuffer, Image &, VkImageLayout,
                   VkImageAspectFlags = VK_IMAGE_ASPECT_COLOR_BIT);
   void finishTexture(VkCommandBuffer, Image &);

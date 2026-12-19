@@ -130,15 +130,15 @@ jobs:
         with:
           name: native-translations
           path: out/i18n
-      - name: Cache pinned Boost headers
+      - name: Cache pinned Boost source
         id: boost-cache
         uses: actions/cache@v4
         with:
           path: build/boost
-          key: native-boost-${{ runner.os }}-${{ hashFiles('cmake/dependencies.lock.json', 'cmake/FetchBoostHeaders.cmake') }}
-      - name: Fetch pinned Boost headers
+          key: native-boost-${{ runner.os }}-${{ hashFiles('cmake/dependencies.lock.json', 'cmake/FetchBoostSource.cmake') }}
+      - name: Fetch pinned Boost source
         if: steps.boost-cache.outputs.cache-hit != 'true'
-        run: cmake -DBOOST_DESTINATION="${{ github.workspace }}/build/boost" -P cmake/FetchBoostHeaders.cmake
+        run: cmake -DBOOST_DESTINATION="${{ github.workspace }}/build/boost" -P cmake/FetchBoostSource.cmake
       - name: Fetch verified tracker test portrait
         run: cmake -DDESTINATION="${{ github.workspace }}/out/tracker-test/portrait.jpg" -P native/tools/fetch-tracker-test-image.cmake
       - name: Identify tracker build environment
@@ -161,7 +161,7 @@ jobs:
         shell: pwsh
         run: |
           $boostRoot = Get-Content build/boost/prefix.txt -Raw
-          cmake --preset native-release -DBOOST_ROOT="$boostRoot" -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DNIJIEXPOSE_TRACKER_TEST_IMAGE="${{ github.workspace }}/out/tracker-test/portrait.jpg" -DNIJIEXPOSE_TRACKER_SOURCE_DIR="${{ github.workspace }}/build/nt"
+          cmake --preset native-release -DFETCHCONTENT_SOURCE_DIR_BOOST="$boostRoot" -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DNIJIEXPOSE_TRACKER_TEST_IMAGE="${{ github.workspace }}/out/tracker-test/portrait.jpg" -DNIJIEXPOSE_TRACKER_SOURCE_DIR="${{ github.workspace }}/build/nt"
       - name: Build
         shell: pwsh
         run: |

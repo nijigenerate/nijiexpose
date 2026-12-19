@@ -12,7 +12,7 @@ public:
     std::weak_ptr<SceneItem> attachedParent;
     std::vector<std::shared_ptr<tracking::TrackingBinding>> bindings;
     std::vector<std::shared_ptr<animation::AnimationControl>> animations;
-    std::unique_ptr<animation::AnimationPlayer> player;
+    std::shared_ptr<animation::AnimationPlayer> player;
     Vec2 startPos{NAN,NAN},targetPos{0,0},targetSize{0,0};
     float targetScale=0,zSort=0;
     bool fitOnFirstDraw=false;

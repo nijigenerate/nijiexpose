@@ -8,6 +8,7 @@
 #include "nijilive/model_io.hpp"
 #include "nijilive/opengl/backend.hpp"
 #include <core/runtime_state.hpp>
+#include <core/timing.hpp>
 #include "capture_frame.hpp"
 #include <iostream>
 namespace core=nicxlive::core;
@@ -19,7 +20,7 @@ public:
     panels::PluginPanel pluginPanel;
     size_t redPixels=0;
     VisualWindow(const char* model):InApplicationWindow("nijiexpose Windows visual verification",1000,660,0){
-        backend=std::make_shared<ogl::Backend>();core::inSetRenderBackend(backend);backend->initializeRenderer();core::inSetViewport(256,256);core::inSetClearColor(0,0,0,0);
+        backend=std::make_shared<ogl::Backend>();core::inSetRenderBackend(backend);core::inInit(&nijiui::inGetTime);core::inSetViewport(256,256);core::inSetClearColor(0,0,0,0);
         auto scene=scene::insScene();scene->space=std::make_shared<tracking::VirtualSpace>();scene->shouldPostProcess=false;scene->addPuppet(model,model_io::inLoadPuppet(model));scene->sceneItems[0]->fitOnFirstDraw=false; /* Explicit pixel-test scale below. */ auto puppet=scene->sceneItems[0]->puppet;for(auto& texture:puppet->textureSlots)texture->setFiltering(core::Filtering::Nearest);auto& transform=puppet->transform;transform.scale={16,16};transform.update();settings.init_();pluginPanel.init_();
     }
     void onUpdate()override{

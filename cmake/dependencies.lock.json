@@ -27,20 +27,27 @@
   },
   "boost": {
     "version": "1.90.0",
-    "kind": "headers",
-    "url": "https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.gz",
-    "sha256": "5e93d582aff26868d581a52ae78c7d8edf3f3064742c6e77901a1f18a437eea9",
+    "kind": "source",
+    "url": "https://github.com/boostorg/boost/releases/download/boost-1.90.0/boost-1.90.0-cmake.tar.xz",
+    "sha256": "aca59f889f0f32028ad88ba6764582b63c916ce5f77b31289ad19421a96c555f",
     "license": "LICENSE_1_0.txt",
-    "directory": "boost_1_90_0"
+    "directory": "boost-1.90.0"
   },
   "nicxlive": {
-    "version": "4f692e8d9bdabe9a06684532b67c4c005f1b887a",
+    "version": "9a54e636c696f86f5f9765cf8984704a73b6f101",
     "kind": "source",
-    "url": "https://codeload.github.com/nijigenerate/nicxlive/tar.gz/4f692e8d9bdabe9a06684532b67c4c005f1b887a",
-    "sha256": "8b166631fee7983f55bd95ccc00c058a7d99abefc25e124b5273d3c5c798b556",
+    "url": "https://codeload.github.com/nijigenerate/nicxlive/tar.gz/9a54e636c696f86f5f9765cf8984704a73b6f101",
+    "sha256": "bebb63aba245b165b1cc29b9c619778a536324e01eee188b5dba047e80484e7c",
     "vendor": "nicxlive.tar.gz",
     "license": "LICENSE",
-    "source_note": "Committed resource-lifetime source (PR #18), including mask ownership cycle fixes, internal resource retirement, dirty-only uploads and hierarchy-rescan render refresh (PR #19). No external geometry collection API. Not a binary build."
+    "source_note": "Pinned nicxlive II source from the nijigenerate-compatible branch."
+  },
+  "zlib": {
+    "version": "1.4",
+    "kind": "source",
+    "url": "https://zlib.net/fossils/zlib-1.4.tar.gz",
+    "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+    "license": "LICENSE"
   },
   "imgui": {
     "version": "1.93.0-docking / 4e02e84cbb85d48881388e7090c2dfa1708c02a1",

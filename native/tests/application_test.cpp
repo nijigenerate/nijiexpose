@@ -182,7 +182,7 @@ int main(int argc,char** argv){try{
     click(318,200);frame(3);check(!control->anim->paused()&&control->anim->frame()>pausedFrame,"Resume button did not resume animation");
     ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftShift,true);frame(1);click(286,200);ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftShift,false);frame(1);
     check(!control->anim->isRunning(),"Shift-stop button did not stop animation immediately");
-    click(322,135);restored->puppet=model_io::inLoadPuppet(argv[1]);restored->player=std::make_unique<animation::AnimationPlayer>(restored->puppet);
+    click(322,135);restored->puppet=model_io::inLoadPuppet(argv[1]);restored->player=animation::AnimationPlayer::create(restored->puppet);
     check(restored->tryLoadAnimations()&&!restored->animations[0]->loop,"Animation save/reload lost loop setting");
     std::cout<<"UI animation play, pause, resume, stop and save/reload passed\n";
     click(154,50);frame(3);
