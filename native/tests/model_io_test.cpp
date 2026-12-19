@@ -64,6 +64,15 @@ int main(int argc,char** argv) {
             check(b->weldedLinks.size()==(reciprocal?1u:0u),"Finalize invented a reciprocal welding link");
         }
         auto original=read(argv[1]);
+        const auto truncated=std::span<const uint8_t>(original).first(8);
+        bool reportedRangeError=false;
+        try {
+            io::inLoadINPPuppet(truncated);
+        } catch (const std::out_of_range&) {
+            reportedRangeError=true;
+        }
+        check(reportedRangeError,"A truncated INP must report a catchable range error");
+
         auto puppet=io::inLoadPuppet(argv[1]);
         check(io::inIsINPMode(),"INP mode not retained");
         check(puppet->textureSlots.size()==1,"Texture slots missing");

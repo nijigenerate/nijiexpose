@@ -119,7 +119,11 @@ float Backend::maxTextureAnisotropy() { return maxAnisotropy; }
 void Backend::setTextureMipmapSampling(uint32_t id,bool enabled) { textures.at(id).samplerMipmaps=enabled; }
 bool Backend::supportsAdvancedBlend() { return SDL_GL_ExtensionSupported("GL_KHR_blend_equation_advanced"); }
 bool Backend::supportsAdvancedBlendCoherent() { return SDL_GL_ExtensionSupported("GL_KHR_blend_equation_advanced_coherent"); }
-void Backend::setAdvancedBlendCoherent(bool enabled) { oglSetAdvancedBlendCoherent(enabled); }
+void Backend::setAdvancedBlendCoherent(bool enabled) {
+    // nicxlive applies blend capabilities before initializing drawable resources.
+    if (!glEnable || !glDisable) loadApi();
+    oglSetAdvancedBlendCoherent(enabled);
+}
 void Backend::setLegacyBlendMode(BlendMode mode) { oglSetLegacyBlendMode(mode); }
 void Backend::setAdvancedBlendEquation(BlendMode mode) { oglSetAdvancedBlendEquation(mode); }
 void Backend::issueBlendBarrier() {

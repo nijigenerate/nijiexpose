@@ -1,4 +1,5 @@
 #include "model_io.hpp"
+#include <core/compat/range_error.hpp>
 #include <core/nodes/projectable.hpp>
 #include <fmt/fmt.hpp>
 #include <fstream>
@@ -64,8 +65,12 @@ std::shared_ptr<Puppet> prepareForPresentation(std::shared_ptr<Puppet> puppet) {
     return puppet;
 }
 std::shared_ptr<Puppet> loadBuffer(std::vector<uint8_t> bytes) {
-    return prepareForPresentation(core::fmt::inLoadPuppetFromMemory<LoadedPuppet>(
-        core::common::SharedArray<uint8_t>(std::move(bytes))));
+    try {
+        return prepareForPresentation(core::fmt::inLoadPuppetFromMemory<LoadedPuppet>(
+            core::common::SharedArray<uint8_t>(std::move(bytes))));
+    } catch (const core::d_runtime::RangeError& error) {
+        throw std::out_of_range(std::string(error.message()));
+    }
 }
 void appendU32(std::vector<uint8_t>& out,uint32_t value) {
     for(int shift:{24,16,8,0}) out.push_back(static_cast<uint8_t>(value>>shift));
