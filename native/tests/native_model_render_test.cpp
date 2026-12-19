@@ -1,6 +1,7 @@
 #include "nijilive/opengl/backend.hpp"
 #include "nijilive/opengl/blending.hpp"
 #include <core/runtime_state.hpp>
+#include <core/timing.hpp>
 #include <core/puppet.hpp>
 #include <SDL3/SDL.h>
 #include <iostream>
@@ -25,7 +26,7 @@ int main(int argc,char** argv) {
         check(context!=nullptr,SDL_GetError());
         auto backend=std::make_shared<gl::Backend>();
         core::inSetRenderBackend(backend);
-        backend->initializeRenderer();
+        core::inInit([] { return 0.0; });
         // Preserve the D initialization order, including attachment-before-bind.
         auto initError=glGetError();
         if(parity) std::cout<<"init-error:"<<initError<<'\n';
@@ -43,7 +44,8 @@ int main(int argc,char** argv) {
         glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&filter);
         check(filter==GL_LINEAR,"useMipmaps=false lost in native Texture constructor");
         auto part=core::nodes::Part::createSimple(texture,"Test quad");
-        auto puppet=std::make_shared<core::Puppet>(part);
+        auto puppet=core::Puppet::create(part);
+        puppet->finalize();
         check(core::getCurrentRenderBackend()==backend,"Puppet construction replaced the host resource backend");
 
         puppet->update();

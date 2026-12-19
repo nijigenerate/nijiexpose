@@ -1,6 +1,7 @@
 #include "nijilive/opengl/backend.hpp"
 #include "nijilive/opengl/blending.hpp"
 #include <core/runtime_state.hpp>
+#include <core/timing.hpp>
 #include <SDL3/SDL.h>
 #include <array>
 #include <cmath>
@@ -37,8 +38,8 @@ void verifyMipmaps(gl::Backend& backend) {
     texture->setAnisotropy(1.f);
 
     auto part=core::nodes::Part::createSimple(texture,"Mipmapped stripes");
-    auto puppet=std::make_shared<core::Puppet>(part);
-    part->setPuppet(puppet);
+    auto puppet=core::Puppet::create(part);
+    puppet->finalize();
     puppet->transform.scale={.2f,.2f};
     puppet->transform.update();
     puppet->update();
@@ -46,7 +47,8 @@ void verifyMipmaps(gl::Backend& backend) {
     backend.drawPuppet(*puppet);
     std::vector<uint8_t> image(64*64*4);
     backend.dumpViewport(image,64,64);
-    check(image[(32*64)*4+3]==0,"Stripe fixture was not scaled to fit the viewport");
+    if (const auto edgeAlpha=image[(32*64)*4+3]; edgeAlpha!=0)
+        throw std::runtime_error("Minified GL texture covers viewport edge, alpha="+std::to_string(edgeAlpha));
     for(int x=16;x<48;++x) {
         const size_t offset=(32*64+x)*4;
         if(std::abs(int(image[offset])-128)>1 || image[offset+3]!=255)
@@ -132,7 +134,7 @@ int main() {
         check(context!=nullptr,SDL_GetError());
         auto backend=std::make_shared<gl::Backend>();
         core::inSetRenderBackend(backend);
-        backend->initializeRenderer();
+        core::inInit([] { return 0.0; });
         const auto initError=glGetError();
         check(initError==GL_NO_ERROR || initError==GL_INVALID_OPERATION,"Unexpected GL initialization error");
         gl::inInitBlending();

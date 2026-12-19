@@ -60,7 +60,7 @@ struct Backend::Impl {
     struct Texture {
         Image image;
         id<MTLSamplerState> sampler;
-        bool mipmaps=true,uploaded=false;
+        bool mipmaps=true,samplerMipmaps=true,uploaded=false;
         bool alphaEmpty=false;
     };
     struct Target {
@@ -548,7 +548,7 @@ void Backend::setTextureParams(uint32_t id, core::Filtering filtering,
     auto& t=p->textures.at(id);
     auto d=[MTLSamplerDescriptor new];
     d.minFilter=d.magFilter=filtering==core::Filtering::Linear?MTLSamplerMinMagFilterLinear:MTLSamplerMinMagFilterNearest;
-    d.mipFilter=t.mipmaps && filtering==core::Filtering::Linear
+    d.mipFilter=t.mipmaps && t.samplerMipmaps && filtering==core::Filtering::Linear
         ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNotMipmapped;
     // Match OpenGL's transparent GL_CLAMP_TO_BORDER, including the filtering
     // footprint at UV edges. ClampToEdge extrudes cropped Part edge texels.
@@ -586,6 +586,25 @@ std::vector<uint8_t> Backend::readTexture(uint32_t id) {
   p->requireTexture(id);
   return p->c.read(p->textures.at(id).image);
 }
+float Backend::maxTextureAnisotropy() { return p->c.maxAnisotropy; }
+void Backend::setTextureMipmapSampling(uint32_t id,bool enabled) {
+  p->textures.at(id).samplerMipmaps=enabled;
+}
+void Backend::generateTextureMipmap(uint32_t id) {
+  p->requireTexture(id);
+  flush();
+  p->c.generateMipmaps(p->textures.at(id).image);
+}
+bool Backend::supportsAdvancedBlend() { return p->c.advancedBlendSupported; }
+bool Backend::supportsAdvancedBlendCoherent() { return p->c.advancedBlendCoherent; }
+void Backend::setAdvancedBlendCoherent(bool enabled) {
+  if(enabled && !supportsAdvancedBlendCoherent())
+    throw std::invalid_argument("Coherent advanced blend is unavailable");
+}
+// Blend equations and barriers are encoded with each attachment draw.
+void Backend::setLegacyBlendMode(BlendMode) {}
+void Backend::setAdvancedBlendEquation(BlendMode) {}
+void Backend::issueBlendBarrier() {}
 ImTextureID Backend::uiTexture(uint32_t id) {
   if(!id) id=p->white;
   p->requireTexture(id);
@@ -880,7 +899,7 @@ void Backend::applyMask(const MaskApplyPacket &m) {
   p->elements.insert(p->elements.end(), it->second.begin(), it->second.end());
   p->batches.push_back(b);
 }
-void Backend::beginDynamicComposite(const core::DynamicCompositePass &pass) {
+void Backend::beginDynamicComposite(core::DynamicCompositePass &pass) {
   if (!pass.surface)
     throw std::runtime_error("Dynamic composite missing surface");
   std::array<uint32_t, 3> ids{};
@@ -903,7 +922,7 @@ void Backend::beginDynamicComposite(const core::DynamicCompositePass &pass) {
   b.clear = true;
   p->batches.push_back(b);
 }
-void Backend::endDynamicComposite(const core::DynamicCompositePass &) {
+void Backend::endDynamicComposite(core::DynamicCompositePass &) {
   if (p->stack.empty())
     throw std::runtime_error("Unbalanced dynamic composite");
   Impl::Batch mip; mip.target=p->target; mip.kind=14; p->batches.push_back(mip);

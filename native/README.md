@@ -88,9 +88,9 @@ The SDK workspace defaults to `<build>/nt`. For a deeply nested checkout, use
 generators still have path length limits. Use a separate path per concurrent build.
 
 ```powershell
-cmake -DBOOST_DESTINATION="$PWD/build/boost" -P cmake/FetchBoostHeaders.cmake
+cmake -DBOOST_DESTINATION="$PWD/build/boost" -P cmake/FetchBoostSource.cmake
 $boostRoot = Get-Content build/boost/prefix.txt -Raw
-cmake --preset native-release -DBOOST_ROOT="$boostRoot" -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON
+cmake --preset native-release -DFETCHCONTENT_SOURCE_DIR_BOOST="$boostRoot"
 cmake --build --preset native-release --parallel 3
 ctest --preset native-release
 cmake --install build/native-release --prefix out/native
@@ -99,7 +99,7 @@ cmake --install build/native-release --prefix out/native
 SDL3 uses the official MSVC development binary. GNU gettext/libiconv and FreeType
 use Windows binaries from the distributors linked by their official download
 pages. These dependencies are downloaded with SHA-256 verification, not compiled.
-ImGui and the patched nicxlive core are built from pinned source with the app.
+ImGui and nicxlive II are built from pinned source with the app.
 Boost.JSON is compiled from `src.hpp`; no separately built Boost library is needed.
 
 Versions, URLs, hashes, ABI requirements and license paths are recorded in

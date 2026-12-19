@@ -208,6 +208,7 @@ struct Backend::Impl {
     VkSampler sampler{};
     int channels = 4;
     bool stencil = false;
+    bool samplerMipmaps = true;
   };
   struct Target {
     std::array<uint32_t, 3> colors{};
@@ -236,7 +237,7 @@ struct Backend::Impl {
   bool spoutTarget = false;
   bool canGenerateMipmaps = false;
   std::map<uint32_t, Texture> textures;
-  std::map<uint32_t, std::vector<uint16_t>> indices;
+  std::map<core::RenderResourceHandle, std::vector<uint16_t>> indices;
   uint32_t nextTexture = 1, nextIndex = 1;
   std::unique_ptr<Target> root;
   struct Composite {
@@ -736,15 +737,15 @@ void Backend::initializeRenderer() {
   p->black = createTexture({0, 0, 0, 0}, 1, 1, 4, false);
   resizeViewportTargets(p->c.width(), p->c.height());
 }
-void Backend::createDrawableBuffers(uint32_t &id) {
+void Backend::createDrawableBuffers(nicxlive::core::RenderResourceHandle &id) {
   if (!id)
     id = p->nextIndex++;
 }
-void Backend::disposeDrawableBuffers(uint32_t id) {
+void Backend::disposeDrawableBuffers(nicxlive::core::RenderResourceHandle id) {
   if (p)
     p->indices.erase(id);
 }
-void Backend::uploadDrawableIndices(uint32_t id,
+void Backend::uploadDrawableIndices(nicxlive::core::RenderResourceHandle id,
                                     const std::vector<uint16_t> &values) {
   p->indices[id] = values;
 }
@@ -801,7 +802,7 @@ void Backend::setTextureParams(uint32_t id, core::Filtering filtering,
       filtering == core::Filtering::Linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
       wrapping == core::Wrapping::Clamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER
                                         : VK_SAMPLER_ADDRESS_MODE_REPEAT,
-      anisotropy);
+      anisotropy,t.samplerMipmaps);
   if (t.sampler)
     vkDestroySampler(p->c.device, t.sampler, nullptr);
   t.sampler = sampler;
@@ -829,6 +830,25 @@ void Backend::disposeTexture(uint32_t id) {
 std::vector<uint8_t> Backend::readTexture(uint32_t id) {
   return p->c.read(p->textures.at(id).image);
 }
+float Backend::maxTextureAnisotropy() { return p->c.maxSamplerAnisotropy_; }
+void Backend::setTextureMipmapSampling(uint32_t id,bool enabled) {
+  p->textures.at(id).samplerMipmaps=enabled;
+}
+void Backend::generateTextureMipmap(uint32_t id) {
+  auto &image=p->textures.at(id).image;
+  if (image.mipLevels>1)
+    p->c.immediate([&](VkCommandBuffer cmd) { p->c.finishTexture(cmd,image); });
+}
+bool Backend::supportsAdvancedBlend() { return p->c.advancedBlendSupported; }
+bool Backend::supportsAdvancedBlendCoherent() { return p->c.advancedBlendCoherent; }
+void Backend::setAdvancedBlendCoherent(bool enabled) {
+  if(enabled && !supportsAdvancedBlendCoherent())
+    throw std::invalid_argument("Coherent advanced blend is unavailable");
+}
+// Blend equations and barriers are encoded with each attachment draw.
+void Backend::setLegacyBlendMode(BlendMode) {}
+void Backend::setAdvancedBlendEquation(BlendMode) {}
+void Backend::issueBlendBarrier() {}
 ImTextureID Backend::uiTexture(uint32_t id) {
   return p->c.texture(p->textures.at(id).image);
 }
@@ -970,10 +990,10 @@ ImTextureID Backend::overlayBlurTexture() {
 Image &Backend::sceneImage() {
   return p->textures.at(renderImageHandle()).image;
 }
-uint32_t Backend::renderImageHandle() { return p->root->colors[0]; }
-uint32_t Backend::mainAlbedoHandle() { return p->root->colors[0]; }
-uint32_t Backend::mainEmissiveHandle() { return p->root->colors[1]; }
-uint32_t Backend::mainBumpHandle() { return p->root->colors[2]; }
+nicxlive::core::RenderResourceHandle Backend::renderImageHandle() { return p->root->colors[0]; }
+nicxlive::core::RenderResourceHandle Backend::mainAlbedoHandle() { return p->root->colors[0]; }
+nicxlive::core::RenderResourceHandle Backend::mainEmissiveHandle() { return p->root->colors[1]; }
+nicxlive::core::RenderResourceHandle Backend::mainBumpHandle() { return p->root->colors[2]; }
 void Backend::dumpViewport(std::vector<uint8_t> &out, int w, int h) {
   if (w != int(p->root->width) || h != int(p->root->height))
     throw std::runtime_error("Viewport readback dimensions mismatch");
@@ -986,7 +1006,7 @@ void Backend::drawPuppet(core::Puppet &puppet) {
   puppet.setRenderBackend(queue);
   core::setCurrentRenderBackend(host);
   puppet.draw();
-  for (const auto &cmd : queue->queue) {
+  for (auto &cmd : queue->queue) {
     switch (cmd.kind) {
     case RenderCommandKind::DrawPart:
       drawPartPacket(cmd.partPacket);
@@ -1124,7 +1144,7 @@ void Backend::applyMask(const MaskApplyPacket &m) {
   p->elements.insert(p->elements.end(), it->second.begin(), it->second.end());
   p->batches.push_back(b);
 }
-void Backend::beginDynamicComposite(const core::DynamicCompositePass &pass) {
+void Backend::beginDynamicComposite(core::DynamicCompositePass &pass) {
   if (!pass.surface)
     throw std::runtime_error("Dynamic composite missing surface");
   std::array<uint32_t, 3> ids{};
@@ -1147,7 +1167,7 @@ void Backend::beginDynamicComposite(const core::DynamicCompositePass &pass) {
   b.clear = true;
   p->batches.push_back(b);
 }
-void Backend::endDynamicComposite(const core::DynamicCompositePass &) {
+void Backend::endDynamicComposite(core::DynamicCompositePass &) {
   if (p->stack.empty())
     throw std::runtime_error("Unbalanced dynamic composite");
   Impl::Batch finish;

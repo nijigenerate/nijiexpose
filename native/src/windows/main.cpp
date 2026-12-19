@@ -1062,10 +1062,9 @@ public:
     */
     nijiexposeWindow(const std::vector<std::string>& args, InochiWindowSettings ws)
         : InApplicationWindow("nijiexpose " NIJIEXPOSE_NATIVE_VERSION, ws.width, ws.height, inSettingsGet<int>("throttlingRate",1)) {
-        core::inInit(&nijiui::inGetTime);
         backend=std::make_shared<ApplicationRenderBackend>();
         core::inSetRenderBackend(backend);
-        backend->initializeRenderer();
+        core::inInit(&nijiui::inGetTime);
         uiImInitDialogs();
         neSetStyle();
         inSetPanelsSuspended(true);

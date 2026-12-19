@@ -19,8 +19,8 @@ int main() {
   ImGui::CreateContext(); ImGui::GetIO().IniFilename=nullptr;
   {
    vk::Context context(window); ImGui_ImplSDL3_InitForVulkan(window); context.initializeImGui();
+   auto backend=std::make_shared<vk::Backend>(); core::inSetRenderBackend(backend);
    core::inInit([] { return double(SDL_GetTicks())/1000.; });
-   auto backend=std::make_shared<vk::Backend>(); core::inSetRenderBackend(backend); backend->initializeRenderer();
    core::inSetViewport(64,64); core::inSetClearColor(0,0,0,0);
    {
     auto empty=std::make_shared<core::Texture>(std::vector<uint8_t>{},0,0,4,4,false,false);
@@ -45,7 +45,10 @@ int main() {
     {
      auto edgeTexture=std::make_shared<core::Texture>(red,16,16,4,4,false,false);
      auto edgeMesh=part->mesh->copy();
-     for(auto& uv:edgeMesh.uvs) uv.x=2*uv.x-.5f;
+     for(size_t i=0;i<edgeMesh.uvs.size();++i) {
+      const auto uv=edgeMesh.uvs[i];
+      edgeMesh.uvs.set(i,{2*uv.x-.5f,uv.y});
+     }
      auto edgePart=std::make_shared<core::nodes::Part>(edgeMesh,
          std::array<std::shared_ptr<core::Texture>,3>{edgeTexture,nullptr,nullptr},0);
      auto edgePuppet=std::make_shared<core::Puppet>(edgePart); edgePuppet->update();

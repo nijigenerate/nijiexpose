@@ -41,7 +41,7 @@ Binary downloads do not need compilation caches. sccache reuses C/C++ outputs
 only when compiler, inputs and options match; affected files rebuild after an
 update. Boost's download cache is keyed by the lock/helper hashes. Linking and
 tests still run. ImGui has application-selected compile settings and backends;
-the patched nicxlive core and application code are compiled with sccache.
+the pinned nicxlive core and application code are compiled with sccache.
 
 Updates are explicit, reviewable commits. CI never silently selects a new
 dependency version. A distributor's missing binary is not a reason to publish

@@ -28,9 +28,9 @@ namespace {
 constexpr auto bindingKey="com.inochi2d.inochi-session.bindings";
 constexpr auto animationKey="com.inochi2d.inochi-session.animations";
 void store(Puppet& puppet,const char* key,const json::Array& array) {
-    auto text=json::serialize(array);puppet.extData[key]={text.begin(),text.end()};
+    auto text=json::serialize(array);puppet.extData[key]=std::vector<uint8_t>(text.begin(),text.end());
 }
-json::Value load(const std::vector<uint8_t>& data) {return json::parse({reinterpret_cast<const char*>(data.data()),data.size()});}
+json::Value load(std::span<const uint8_t> data) {return json::parse({reinterpret_cast<const char*>(data.data()),data.size()});}
 float minZ(const std::shared_ptr<Node>& node) {
     float result=node->zSort();for(auto& child:node->children)result=std::min(result,minZ(child));return result;
 }
@@ -67,13 +67,22 @@ void SceneItem::genBindings() {
             if(std::find(links.begin(),links.end(),std::make_pair(param,i))!=links.end())continue;
             auto b=std::make_shared<tracking::TrackingBinding>();b->param=param;b->axis=i;b->type(tracking::BindingType::RatioBinding);
             std::static_pointer_cast<tracking::RatioTrackingBinding>(b->delegated)->inRange={0,1};b->outRangeToDefault();
-            b->name=param->isVec2?param->name+(i==0?" (X)":" (Y)"):param->name;bindings.push_back(b);
+            b->name=std::string(param->name);
+            if(param->isVec2)b->name+=i==0?" (X)":" (Y)";
+            bindings.push_back(b);
         }
     }
 }
 void SceneItem::genAnimationControls() {
     std::map<std::string,std::shared_ptr<animation::AnimationControl>> acs;for(auto& ac:animations)acs[ac->name]=ac;
-    for(auto& [name,anim]:puppet->animations)if(!acs.contains(name)){auto ac=std::make_shared<animation::AnimationControl>();ac->name=name;ac->finalize(*player);animations.push_back(ac);}
+    for (const auto& [key,anim] : puppet->animations) {
+        const std::string name(key.view());
+        if (acs.contains(name)) continue;
+        auto control=std::make_shared<animation::AnimationControl>();
+        control->name=name;
+        control->finalize(*player);
+        animations.push_back(control);
+    }
 }
 void SceneItem::sleep(){for(auto& ac:animations)ac->sleep();}
 void SceneItem::awake(){for(auto& ac:animations)ac->awake();}
